@@ -84,6 +84,9 @@ cancel. Paths can start with `~/` or `$HOME/`.
 3. **Launcher** — Accept `builtin` for the integrated tmux launcher. You
    can also give an external executable path or command on `PATH`. The
    installer checks external executables without running them.
+4. **Bash completion** — Press Enter to install it or **n** to skip it.
+   The installer keeps any existing completion file. It shows the destination
+   before asking you to confirm.
 
 Review the paths and database action, then answer **y** to install. The
 installer creates missing directories and copies its running binary to
@@ -138,6 +141,46 @@ with the updated executable before the first normal run. Copy the old
 file's two settings into the path it prints.
 Keep the new file private with mode `0600`. Check the paths with
 `cssh --help` before connecting.
+
+## Bash completion
+
+Load completion in the current Bash session with
+
+```bash
+source <(cssh completion bash)
+```
+
+From a source checkout, use `source <(./cssh completion bash)` and type
+`./cssh` when trying the examples. The script asks the binary you invoke
+for fresh suggestions. It contains no hostnames or inventory paths.
+
+New installations offer a completion file. If you upgraded with
+`cssh --update`, the updater only replaced the binary. To add the file
+for future sessions, use the following commands in Bash. They preserve
+any existing file.
+
+```bash
+dir="$HOME/.local/share/bash-completion/completions"
+mkdir -p "$dir" &&
+  (set -o noclobber; cssh completion bash > "$dir/cssh")
+```
+
+With the default [bash-completion](https://github.com/scop/bash-completion)
+setup, a new Bash session loads the file on demand. If your shell doesn't
+use that loader, you can source the file directly with
+`source "$HOME/.local/share/bash-completion/completions/cssh"`.
+
+Try `cssh -l --location Nor` followed by **Tab** to complete a location
+such as `North Office`. For a host in several groups, try
+`cssh host update web01 --groups web,` followed by **Tab** to complete
+the next group. `group include` offers nonmembers and `group exclude`
+offers members. Hosts already entered in a selection are omitted.
+
+The same database precedence applies to completion and regular commands.
+`--db FILE` takes priority over `CSSH_DB`, then the installation's saved
+database and finally `cssh.db` beside the binary. A missing or unreadable
+inventory leaves the static commands available. Tab completion never creates
+a database, initializes settings, checks for updates or starts a launcher.
 
 ## Try it without opening any connections
 

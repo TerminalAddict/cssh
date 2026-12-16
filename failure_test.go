@@ -81,6 +81,9 @@ func TestMissingWorkingDirectory(t *testing.T) {
 		db.Close()
 		t.Error("opened a relative database with no working directory")
 	}
+	if inv := completionInventory("relative.db", nil, nil); len(inv.Hosts) != 0 {
+		t.Error("completed a relative database with no working directory")
+	}
 	if file, err := createOutput("export", "relative.csv"); err == nil {
 		file.Close()
 		t.Error("created a relative export with no working directory")

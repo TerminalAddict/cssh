@@ -111,7 +111,7 @@ func TestInstallExistingSettings(t *testing.T) {
 	file := settingsPath(f.dir, exe)
 	contents := "# preserved\nCSSH_DB=" + f.path + "\nCSSH_RUNNER=" + f.launcher + "\n"
 	plan := func(db string) (installPlan, error) {
-		f.input = bufio.NewScanner(strings.NewReader(bin + "\n" + db + "\n\ny\n"))
+		f.input = bufio.NewScanner(strings.NewReader(bin + "\n" + db + "\n\nn\ny\n"))
 		return f.planInstall(f.dir)
 	}
 	testFile(t, file, "invalid", 0600)

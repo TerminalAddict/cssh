@@ -12,6 +12,7 @@
   <a href="#updates">Updates</a> ·
   <a href="changelog.md">Changelog</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#bash-completion">Bash completion</a> ·
   <a href="#connect">Connect</a> ·
   <a href="CSSH.md">Full guide</a>
 </p>
@@ -62,7 +63,35 @@ and confirm your binary reports `OK` before installing.
 Both methods suggest a writable directory on your `PATH` or fall back to
 `~/.local/bin`. Choose where to keep the database and accept `builtin` for
 tmux. You can start with a blank database, copy an available inventory or
-reuse an existing database. Review the paths and confirm with **y**.
+reuse an existing database. Press Enter to accept Bash completion or
+answer **n** to skip it. Review the paths and confirm with **y**.
+
+## Bash completion
+
+The installer offers to save completion in
+`~/.local/share/bash-completion/completions/cssh`. If your shell loads
+user completions through **bash-completion**, open a new Bash session.
+To try it immediately, including after `cssh --update`, run
+
+```bash
+source <(cssh completion bash)
+```
+
+Type the text in the left column, then press **Tab**. Press **Tab** twice
+to see multiple matches.
+
+| Type | Suggestions |
+| --- | --- |
+| `cssh --` | Built-in options, group names and aliases |
+| `cssh connect ` | Hostnames in the active database |
+| `cssh -l --location ` | Locations, with spaces quoted for Bash |
+| `cssh group ` | Group management commands |
+| `cssh group include web ` | Hosts you can add to `web` |
+| `cssh group exclude web ` | Current members of `web` |
+
+Changes appear on the next Tab press. Completion reads the selected
+inventory without opening SSH sessions. See [Bash setup](CSSH.md#bash-completion)
+to enable it permanently after an upgrade.
 
 ## Updates
 

@@ -65,7 +65,7 @@ func TestInstallDefaults(t *testing.T) {
 	exe := func() (string, error) { return source, nil }
 	userHome := func() (string, error) { return home, nil }
 	input := filepath.Join(f.dir, "answers")
-	testFile(t, input, "\n\n\n\ny\n", 0600)
+	testFile(t, input, "\n\n\n\n\ny\n", 0600)
 	in, err := os.Open(input)
 	if err != nil {
 		t.Fatal(err)
@@ -81,6 +81,7 @@ func TestInstallDefaults(t *testing.T) {
 	env := settingsPath(home, target)
 	absent(t, filepath.Join(bin, "cssh.env"), filepath.Join(home, ".cssh.env"))
 	wantFile(t, target, "test executable")
+	wantFile(t, filepath.Join(home, ".local", "share", "bash-completion", "completions", "cssh"), bashCompletion)
 	wantFile(t, env, "CSSH_DB="+copyDB+"\nCSSH_RUNNER=builtin\n")
 	for path, mode := range map[string]os.FileMode{target: 0755, copyDB: 0600, env: 0600} {
 		st, err := os.Stat(path)
@@ -120,7 +121,7 @@ func TestCustomInstall(t *testing.T) {
 	testFile(t, runner, "test launcher", 0700)
 	f.launcher = filepath.Join(home, "missing")
 	t.Setenv("PATH", search)
-	f.input = bufio.NewScanner(strings.NewReader("~/my tools\n$HOME/my data\ncopy\nmissing-launcher\ntmux-cssh\nyes\n"))
+	f.input = bufio.NewScanner(strings.NewReader("~/my tools\n$HOME/my data\ncopy\nmissing-launcher\ntmux-cssh\nn\nyes\n"))
 	if err := f.install(runner, home); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +131,7 @@ func TestCustomInstall(t *testing.T) {
 		}
 	}
 	settings := settingsPath(home, filepath.Join(bin, "cssh"))
+	absent(t, filepath.Join(home, ".local", "share", "bash-completion", "completions", "cssh"))
 	gotDB, gotRunner, err := installedPaths(settings, "", "", false)
 	if err != nil || gotDB != data || gotRunner != runner {
 		t.Fatalf("%q %q %v", gotDB, gotRunner, err)
@@ -144,7 +146,7 @@ func TestCustomInstall(t *testing.T) {
 			t.Fatalf("overrides: %q %q %v", d, r, err)
 		}
 	}
-	f.input = bufio.NewScanner(strings.NewReader("~/my tools\n$HOME/my data\n\ny\n"))
+	f.input = bufio.NewScanner(strings.NewReader("~/my tools\n$HOME/my data\n\nn\ny\n"))
 	if err := f.install(runner, home); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("reinstall should protect inventory: %v", err)
 	}
@@ -185,7 +187,7 @@ func TestInstallPathAndCancellation(t *testing.T) {
 	if err := f.install(f.launcher, home); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal(err)
 	}
-	f.input = bufio.NewScanner(strings.NewReader("\n" + f.path + "\n\ny\n"))
+	f.input = bufio.NewScanner(strings.NewReader("\n" + f.path + "\n\n\ny\n"))
 	if err := f.install(f.launcher, home); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +319,7 @@ func TestInstallWithoutSource(t *testing.T) {
 				testFile(t, settingsPath(home, exe), "CSSH_DB="+path+"\nCSSH_RUNNER="+runner+"\n", 0600)
 			}
 			input := filepath.Join(dir, "answers")
-			testFile(t, input, "\n\n\ny\n", 0600)
+			testFile(t, input, "\n\n\n\ny\n", 0600)
 			in, err := os.Open(input)
 			if err != nil {
 				t.Fatal(err)
@@ -343,7 +345,7 @@ func TestInstallBlankInsteadOfCopy(t *testing.T) {
 	t.Setenv("PATH", "")
 	bin := filepath.Join(f.dir, "install")
 	path := filepath.Join(f.dir, "new", "empty.sqlite3")
-	f.input = bufio.NewScanner(strings.NewReader(bin + "\n" + path + "\ninvalid\nblank\n\ny\n"))
+	f.input = bufio.NewScanner(strings.NewReader(bin + "\n" + path + "\ninvalid\nblank\n\n\ny\n"))
 	if err := f.install(f.launcher, f.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +369,7 @@ func TestInstallReuseDifferentDatabase(t *testing.T) {
 	}
 	t.Setenv("PATH", "")
 	bin := filepath.Join(f.dir, "install")
-	f.input = bufio.NewScanner(strings.NewReader(bin + "\n" + other.path + "\n\ny\n"))
+	f.input = bufio.NewScanner(strings.NewReader(bin + "\n" + other.path + "\n\n\ny\n"))
 	if err := f.install(f.launcher, f.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +476,7 @@ func TestDotfilesForTwoInstallations(t *testing.T) {
 		testFile(t, sidecar, "unrelated file", 0600)
 		exe := filepath.Join(bin, "cssh")
 		database := filepath.Join(home, name, "data", "inventory.db")
-		f.input = bufio.NewScanner(strings.NewReader(bin + "\n" + database + "\nc\n\ny\n"))
+		f.input = bufio.NewScanner(strings.NewReader(bin + "\n" + database + "\nc\n\nn\ny\n"))
 		if err := f.install(f.launcher, home); err != nil {
 			t.Fatal(err)
 		}

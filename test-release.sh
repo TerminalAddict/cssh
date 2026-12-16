@@ -56,12 +56,20 @@ fi
 grep -Fq 'Unsupported platform' "$work/log"
 
 export PLATFORM="Linux $native"
-printf '\n\n\ny\n' | bash "$ASSETS/install.sh"
+printf '\n\n\n\ny\n' | bash "$ASSETS/install.sh"
 [[ -z $(ls -A "$TMPDIR") ]]
 cmp "$ASSETS/cssh-linux-$native" "$HOME/bin/cssh"
 info=$("$HOME/bin/cssh" --version)
 [[ ${info%%$'\n'*} == "cssh $TAG" && $info == *"cssh --check-for-updates"* ]]
 [[ -f "$HOME/bin/cssh.db" ]]
+completion="$HOME/.local/share/bash-completion/completions/cssh"
+cmp "$completion" <("$HOME/bin/cssh" completion bash)
+source "$completion"
+complete -p cssh >/dev/null
 "$HOME/bin/cssh" host add demo
 [[ $("$HOME/bin/cssh" --dry-run --all) == demo ]]
+COMP_WORDS=(cssh connect de)
+COMP_CWORD=2
+_cssh_complete
+[[ ${COMPREPLY[0]} == demo ]]
 printf 'Release installer passed on Linux %s\n' "$native"

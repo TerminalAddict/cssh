@@ -45,6 +45,10 @@ func run(args []string) error {
 }
 
 func runWithPaths(args []string, executable, homeDir func() (string, error)) error {
+	if len(args) > 0 && args[0] == "__complete" {
+		complete(args[1:], executable, homeDir, os.Stdout)
+		return nil
+	}
 	path, launcher := os.Getenv("CSSH_DB"), os.Getenv("CSSH_RUNNER")
 	var opts tmuxOptions
 	args, err := opts.parse(args, &path, &launcher)
@@ -53,6 +57,12 @@ func runWithPaths(args []string, executable, homeDir func() (string, error)) err
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "completion":
+			if len(args) != 2 || args[1] != "bash" {
+				return errors.New("usage: cssh completion bash")
+			}
+			fmt.Print(bashCompletion)
+			return nil
 		case "--version", "--check-for-updates", "--update":
 			if len(args) != 1 {
 				return fmt.Errorf("usage: cssh %s", args[0])
@@ -182,7 +192,9 @@ func (a *app) help(inv Inventory) {
   cssh manage                           Interactive manager
   cssh --install                        Install cssh with private settings in $HOME
                                         Copy, reuse or create a blank database
-                                        Check for tmux and show install advice
+                                        Check for tmux and offer Bash completion
+  cssh completion bash                  Print the Bash completion script
+                                        Load it with source <(cssh completion bash)
   cssh --settings-path                  Print this copy's settings file path
   cssh --version                        Print the build version without opening the database
   cssh --check-for-updates              Check GitHub for a newer release

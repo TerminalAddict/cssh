@@ -89,7 +89,11 @@ func installedPaths(file, database, launcher string, installing bool) (string, s
 
 // A cancelled installation must not create or initialise a source database.
 func installSource(path string) (*sql.DB, error) {
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}
+	return readOnlyDB(path, 5000)
+}
+
+func readOnlyDB(path string, timeoutMS int) (*sql.DB, error) {
+	u := url.URL{Scheme: "file", Path: path, RawQuery: fmt.Sprintf("mode=ro&_pragma=busy_timeout(%d)", timeoutMS)}
 	return sql.Open("sqlite", u.String())
 }
 
@@ -139,6 +143,7 @@ const (
 
 type installPlan struct {
 	binary, database, settings, launcher string
+	completion                           string
 	action                               databaseAction
 	reuseSettings                        bool
 }
@@ -159,6 +164,10 @@ func (a *app) install(exe, home string) error {
 		return fmt.Errorf("installation failed: %w", err)
 	}
 	fmt.Fprintf(a.out, "Installed %s\n", plan.binary)
+	if plan.completion != "" {
+		fmt.Fprintf(a.out, "Installed Bash completion in %s\n", plan.completion)
+		fmt.Fprintln(a.out, `Load it now with source "$HOME/.local/share/bash-completion/completions/cssh"`)
+	}
 	if !slices.ContainsFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool {
 		return filepath.Clean(dir) == filepath.Dir(plan.binary)
 	}) {
@@ -245,7 +254,32 @@ func (a *app) planInstall(home string) (installPlan, error) {
 	if p.reuseSettings && p.launcher != savedLauncher {
 		return p, fmt.Errorf("%s specifies another launcher: %w", p.settings, os.ErrExist)
 	}
+	completion := filepath.Join(home, ".local", "share", "bash-completion", "completions", "cssh")
+	if _, err := os.Lstat(completion); errors.Is(err, os.ErrNotExist) {
+		for {
+			answer, err := a.ask("Install Bash completion? [Y/n]")
+			if err != nil {
+				return p, err
+			}
+			switch strings.ToLower(answer) {
+			case "", "y", "yes":
+				p.completion = completion
+			case "n", "no":
+			default:
+				fmt.Fprintln(a.out, "Please enter y or n.")
+				continue
+			}
+			break
+		}
+	} else if err == nil {
+		fmt.Fprintf(a.out, "Keeping existing Bash completion at %s\n", completion)
+	} else {
+		fmt.Fprintf(a.out, "Skipping Bash completion. Cannot inspect %s\n", completion)
+	}
 	fmt.Fprintf(a.out, "\n  Executable  %s\n  Database    %s\n  Launcher    %s\n  Settings    %s\n\n", p.binary, p.database, p.launcher, p.settings)
+	if p.completion != "" {
+		fmt.Fprintf(a.out, "  Bash completion  %s\n", p.completion)
+	}
 	fmt.Fprintln(a.out, " ", p.action)
 	return p, a.confirm("Install these files?")
 }
@@ -253,7 +287,11 @@ func (a *app) planInstall(home string) (installPlan, error) {
 // Inspect the destination read-only. Opening it through openDB would create
 // tables even if the user cancelled or selected an unrelated SQLite file.
 func existingInventory(path string) (Inventory, error) {
-	db, err := installSource(path)
+	return readInventory(path, 5000)
+}
+
+func readInventory(path string, timeoutMS int) (Inventory, error) {
+	db, err := readOnlyDB(path, timeoutMS)
 	var inv Inventory
 	if err == nil {
 		defer db.Close()
@@ -327,6 +365,19 @@ func (a *app) copyInstall(exe string, p installPlan) (err error) {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return err
 		}
+	}
+	if p.completion != "" {
+		if err := os.MkdirAll(filepath.Dir(p.completion), 0700); err != nil {
+			return err
+		}
+		if err := writeNew(p.completion, strings.NewReader(bashCompletion), 0600); err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				err = errors.Join(err, os.Remove(p.completion))
+			}
+		}()
 	}
 	created, err := a.installDatabase(p)
 	defer func() {

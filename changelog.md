@@ -2,6 +2,16 @@
 
 [Latest published version](version.md) · [All releases](https://github.com/TerminalAddict/cssh/releases)
 
+## v0.3.0
+
+Released 17 December 2026.
+
+- Bash completion now suggests commands, options, hostnames, group shortcuts, aliases and locations from your current inventory. Group membership suggestions change as you edit the database.
+- `cssh --install` offers to install Bash completion and preserves any existing completion file. Shell startup files stay untouched.
+- Tab completion opens an existing inventory read-only and never launches SSH.
+
+**Upgrading from v0.2.0?** Run `cssh --update`, then `source <(cssh completion bash)` in Bash. See [Bash setup](https://github.com/TerminalAddict/cssh/blob/main/CSSH.md#bash-completion) to enable it permanently.
+
 ## v0.2.0
 
 Released 16 December 2026.

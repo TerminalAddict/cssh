@@ -11,16 +11,16 @@ Linux utilities including `sha256sum`. Have tmux 3.3+ on your path to
 include the real pane tests. The first build downloads Go modules.
 
 ```bash
-./release.sh v0.2.1
+./release.sh v0.3.1
 ```
 
 This runs the Go suite, coverage check, vet and module verification. It
 cross-compiles two static binaries with the version embedded and pins the
 installer to that release. The installer tests use local files and a
 temporary home directory. They check CPU selection, corrupted downloads,
-cleanup and installation on the build machine's architecture.
+cleanup, installed Bash completion and installation on the build machine's architecture.
 
-The output in `.build/releases/v0.2.1/` contains exactly four release assets.
+The output in `.build/releases/v0.3.1/` contains exactly four release assets.
 
 | File | Purpose |
 | --- | --- |
@@ -35,9 +35,9 @@ This local build leaves Git branches, tags and GitHub unchanged.
 
 Use a checkout of `TerminalAddict/cssh` with push access to `origin` and an
 authenticated GitHub CLI (`gh auth status`). Start on `main`. Add an entry
-under a heading such as `## v0.2.1` at the top of [changelog.md](changelog.md).
+under a heading such as `## v0.3.1` at the top of [changelog.md](changelog.md).
 The script uses that section as the release notes. A dedicated file such
-as `releases/v0.2.1.md` takes precedence. GitHub generates the notes if
+as `releases/v0.3.1.md` takes precedence. GitHub generates the notes if
 neither is available.
 
 1. Review `git status` and stage the intended source, tests and docs.
@@ -47,7 +47,7 @@ neither is available.
 3. Run the publishing command.
 
 ```bash
-./release.sh v0.2.1 --publish
+./release.sh v0.3.1 --publish
 ```
 
 This repeats the local checks, pushes the commit to `main` and the matching
@@ -57,7 +57,7 @@ only `version.md` on `main` using your Git identity. This follow-up commit
 lets installed clients discover the release after its assets are available.
 The release tag stays on the source commit.
 
-`version.md` contains one line such as `v0.2.1`. To recover from a missed
+`version.md` contains one line such as `v0.3.1`. To recover from a missed
 sync after publishing, run `./release.sh --sync-version` on a clean, current
 `main`. If the version commit already exists locally but its push failed,
 review `git status` and push that commit. Verify with `cssh --check-for-updates`.
@@ -67,10 +67,10 @@ and check the version, tag and downloads. To verify every published byte
 against the local build, run these commands with a fresh download directory.
 
 ```bash
-mkdir -p .build/verify/v0.2.1
-gh release download v0.2.1 --dir .build/verify/v0.2.1
-cmp .build/releases/v0.2.1/SHA256SUMS .build/verify/v0.2.1/SHA256SUMS
-(cd .build/verify/v0.2.1 && sha256sum --check SHA256SUMS)
+mkdir -p .build/verify/v0.3.1
+gh release download v0.3.1 --dir .build/verify/v0.3.1
+cmp .build/releases/v0.3.1/SHA256SUMS .build/verify/v0.3.1/SHA256SUMS
+(cd .build/verify/v0.3.1 && sha256sum --check SHA256SUMS)
 ```
 
 If a network failure interrupts publishing after the push, check the tag
