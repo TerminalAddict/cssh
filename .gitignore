@@ -1,0 +1,21 @@
+# Local Go builds, test binaries and coverage
+/.build/
+/cssh
+/cluster-ssh
+*.test
+coverage.out
+
+# Private inventories, SQLite backups and journal files
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Spreadsheet imports and exports
+*.[cC][sS][vV]
+
+# Local settings and temporary SSH control sockets
+*.env
+.cssh-check.*/

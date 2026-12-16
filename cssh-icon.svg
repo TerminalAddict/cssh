@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">cssh — Cluster SSH</title>
+  <desc id="desc">A terminal prompt inside a C with paired cursors for two synchronised panes.</desc>
+  <rect width="256" height="256" rx="55" fill="#0B111D"/>
+  <path fill="#0DE2C2" d="M88 32H174Q176 32 176 34V70Q176 72 174 72H96
+    C82 72 72 82 72 96V160C72 174 82 184 96 184H174
+    Q176 184 176 186V222Q176 224 174 224H88
+    C56 224 32 200 32 168V88C32 56 56 32 88 32Z"/>
+  <g fill="#E0FA08">
+    <rect x="188" y="32" width="40" height="40" rx="2"/>
+    <rect x="188" y="184" width="40" height="40" rx="2"/>
+  </g>
+  <path fill="#FFFFFF" d="M114 88H130L180 124V132L130 168H114Q112 168 112 166V152L144 128L112 104V90Q112 88 114 88Z"/>
+</svg>
