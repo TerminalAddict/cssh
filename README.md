@@ -9,6 +9,8 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="https://github.com/TerminalAddict/cssh/releases/latest">Downloads</a> ·
+  <a href="#updates">Updates</a> ·
+  <a href="changelog.md">Changelog</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#connect">Connect</a> ·
   <a href="CSSH.md">Full guide</a>
@@ -61,6 +63,25 @@ Both methods suggest a writable directory on your `PATH` or fall back to
 `~/.local/bin`. Choose where to keep the database and accept `builtin` for
 tmux. You can start with a blank database, copy an available inventory or
 reuse an existing database. Review the paths and confirm with **y**.
+
+## Updates
+
+`cssh --version` shows the installed version and a reminder to check for
+updates. It works offline. Run `cssh --check-for-updates` to compare it with
+the [latest published version](version.md) on GitHub without installing anything.
+
+When a newer release is available, run **`cssh --update`**. This downloads
+the Linux binary for your architecture, checks its SHA-256 checksum and
+reported version, then replaces the executable you ran. If you have several
+installations, run the one you want to update by its full path. The next
+invocation uses the new binary. The inventory and settings stay in place.
+
+**Coming from v0.1.0?** That release predates the update commands. Follow
+the [manual download](#manual-download) instructions once. Before running
+`--install`, rename the old `cssh` executable to `cssh.v0.1.0` in its
+installation directory. Leave the database and settings where they are.
+Choose the same directory in the installer and accept your existing settings.
+Check `cssh --version` before removing the old copy.
 
 ## Quick start
 

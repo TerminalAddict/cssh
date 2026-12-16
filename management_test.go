@@ -76,6 +76,7 @@ func TestHelpDocumentsChecks(t *testing.T) {
 	help := f.run("--help")
 	f.check(help, "-h")
 	for _, entry := range []string{
+		"cssh --version", "cssh --check-for-updates", "cssh --update",
 		"--current", "--session NAME", "--no-sync", "--ssh-arg", "--ssh-program", "--launcher builtin",
 		`-l --location "NAME"`,
 		"appear last under Ungrouped", "Includes ungrouped hosts unless excluded individually",

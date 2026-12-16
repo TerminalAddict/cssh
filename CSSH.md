@@ -8,6 +8,27 @@ build. Use `cssh` for an installed copy on your `PATH`.
 Run `cssh --version` to check the installed version without opening the
 database. Local builds from `build.sh` report `dev`.
 
+## Check for updates
+
+| Command | Behaviour |
+| --- | --- |
+| `cssh --version` | Prints the version and shows how to check for updates, entirely offline. |
+| `cssh --check-for-updates` | Reads [version.md](https://github.com/TerminalAddict/cssh/blob/main/version.md) from GitHub and suggests `cssh --update` when appropriate. |
+| `cssh --update` | Rechecks the release, then downloads and replaces the running copy if a newer version is available. |
+
+The updater supports Linux AMD64 and ARM64. It follows symlinks to the
+executable and needs write access to the directory containing it. When
+using a development build, `--update` explicitly switches it to the latest
+published release. A versioned binary will never downgrade.
+
+The updater stages the matching binary next to the current one. It verifies
+the download against the same release's `SHA256SUMS`, runs the candidate
+with `--version`, then renames it over the original, preserving executable
+permissions. A failed download or verification leaves the old binary in
+place. These commands work without opening the inventory or settings file.
+
+See the [changelog](changelog.md) and [one-time instructions for v0.1.0](README.md#updates).
+
 ## First run
 
 You can run the executable directly or use `./cssh --install`. On the first

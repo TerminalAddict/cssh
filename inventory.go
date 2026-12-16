@@ -173,7 +173,7 @@ func (inv Inventory) validate() error {
 	for _, key := range reservedShortcuts {
 		used[key] = true
 	}
-	for _, key := range strings.Fields("--any --dry-run --db --launcher --install --settings-path --version --current --session --no-sync --ssh-arg --ssh-program") {
+	for _, key := range strings.Fields("--any --dry-run --db --launcher --install --settings-path --version --check-for-updates --update --current --session --no-sync --ssh-arg --ssh-program") {
 		used[key] = true
 	}
 	for i, g := range inv.Groups {

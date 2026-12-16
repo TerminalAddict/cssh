@@ -59,7 +59,8 @@ export PLATFORM="Linux $native"
 printf '\n\n\ny\n' | bash "$ASSETS/install.sh"
 [[ -z $(ls -A "$TMPDIR") ]]
 cmp "$ASSETS/cssh-linux-$native" "$HOME/bin/cssh"
-[[ $("$HOME/bin/cssh" --version) == "cssh $TAG" ]]
+info=$("$HOME/bin/cssh" --version)
+[[ ${info%%$'\n'*} == "cssh $TAG" && $info == *"cssh --check-for-updates"* ]]
 [[ -f "$HOME/bin/cssh.db" ]]
 "$HOME/bin/cssh" host add demo
 [[ $("$HOME/bin/cssh" --dry-run --all) == demo ]]

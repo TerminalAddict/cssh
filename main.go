@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,12 +51,15 @@ func runWithPaths(args []string, executable, homeDir func() (string, error)) err
 	if err != nil {
 		return err
 	}
-	if len(args) > 0 && args[0] == "--version" {
-		if len(args) != 1 {
-			return errors.New("usage: cssh --version")
+	if len(args) > 0 {
+		switch args[0] {
+		case "--version", "--check-for-updates", "--update":
+			if len(args) != 1 {
+				return fmt.Errorf("usage: cssh %s", args[0])
+			}
+			u := updater{current: version, platform: runtime.GOOS + "-" + runtime.GOARCH, executable: executable, out: os.Stdout}
+			return u.run(args[0])
 		}
-		fmt.Println("cssh", version)
-		return nil
 	}
 	install := len(args) > 0 && args[0] == "--install"
 	if install && len(args) != 1 {
@@ -181,6 +185,8 @@ func (a *app) help(inv Inventory) {
                                         Check for tmux and show install advice
   cssh --settings-path                  Print this copy's settings file path
   cssh --version                        Print the build version without opening the database
+  cssh --check-for-updates              Check GitHub for a newer release
+  cssh --update                         Verify and replace this executable with the newer release
   cssh host --help                      Host commands and optional fields
   cssh group --help                     Group commands and memberships
   cssh [--dry-run] [--any] --GROUP ...  Select groups, matching every group by default

@@ -19,3 +19,4 @@ coverage.out
 # Local settings and temporary SSH control sockets
 *.env
 .cssh-check.*/
+.cssh-update-*
