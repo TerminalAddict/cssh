@@ -79,6 +79,20 @@ func (h Host) target() string {
 	return user + addr
 }
 
+// The group name already provides its own long option. Keep only additional
+// names, in the order they should appear in help and CSV exports.
+func normalizeAliases(name, value string) string {
+	seen := map[string]bool{name: true}
+	var aliases []string
+	for _, alias := range splitNames(value) {
+		if !seen[alias] {
+			seen[alias] = true
+			aliases = append(aliases, alias)
+		}
+	}
+	return strings.Join(aliases, " ")
+}
+
 func (g Group) flags() []string {
 	var options []string
 	if g.Short != "" {
@@ -186,9 +200,9 @@ func (g Group) selectionFlags() []string {
 // Reads tolerate historical collisions. Writes may only retain a reserved
 // spelling on the same group. A new CSV must pass the current rules.
 func (inv Inventory) validate(previous *Inventory) error {
-	used := map[string]bool{}
+	used := map[string]string{}
 	for _, key := range reservedShortcuts {
-		used[key] = true
+		used[key] = ""
 	}
 	for i, g := range inv.Groups {
 		if err := checkShortcut(g.Short, inv.Groups[:i]); err != nil {
@@ -201,12 +215,18 @@ func (inv Inventory) validate(previous *Inventory) error {
 			if !groupRE.MatchString(opt[2:]) || strings.HasSuffix(opt, "_hosts") {
 				return fmt.Errorf("invalid group or alias %q", opt)
 			}
-			if used[opt] || previous != nil && slices.Contains(reservedOptions, opt) && !slices.ContainsFunc(previous.Groups, func(old Group) bool {
+			if owner, exists := used[opt]; exists {
+				if owner == "" {
+					return fmt.Errorf("option %s is reserved by cssh", opt)
+				}
+				return fmt.Errorf("option %s is used by both groups %q and %q", opt, owner, g.Name)
+			}
+			if previous != nil && slices.Contains(reservedOptions, opt) && !slices.ContainsFunc(previous.Groups, func(old Group) bool {
 				return old.ID == g.ID && slices.Contains(old.flags(), opt)
 			}) {
-				return fmt.Errorf("option %s is reserved or already in use", opt)
+				return fmt.Errorf("option %s is reserved by cssh", opt)
 			}
-			used[opt] = true
+			used[opt] = g.Name
 		}
 	}
 	for _, h := range inv.Hosts {

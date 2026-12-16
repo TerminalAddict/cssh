@@ -2,6 +2,14 @@
 
 [Latest published version](version.md) · [All releases](https://github.com/TerminalAddict/cssh/releases)
 
+## v0.3.2
+
+Released 17 December 2026.
+
+- Fixed a group creation error when the group name also appeared in **Aliases**. A group named `ssl` with shortcut `s` now saves as `-s, --ssl` even if you enter `ssl` again as an alias.
+- The manager, command line and CSV import ignore repeated aliases within a group. Renaming a group to one of its aliases also works.
+- The manager and `cssh group --help` explain that aliases are optional. Conflict messages now identify both groups sharing an option or tell you when cssh reserves it.
+
 ## v0.3.1
 
 Released 17 December 2026.

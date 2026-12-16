@@ -188,6 +188,59 @@ func TestInvalidCommandsNeverChangeInventory(t *testing.T) {
 	}
 }
 
+func TestGroupAliases(t *testing.T) {
+	f := setup(t)
+	// The group name already supplies the long option, even without aliases.
+	f.menuOK("2", "A", "ssl", "s", "ssl", "SSL Hosts", "", "y")
+	if g := f.inventory().Groups[0]; g.Aliases != "" || g.Description != "SSL Hosts" {
+		t.Fatalf("unexpected saved group: %+v", g)
+	}
+	if help := f.run("-h"); !strings.Contains(help, "-s, --ssl") || strings.Count(help, "--ssl") != 1 {
+		t.Fatalf("expected one --ssl option in help: %s", help)
+	}
+	f.run("host", "add", "demo", "--groups", "ssl")
+	for _, opt := range []string{"-s", "--ssl"} {
+		f.check("demo\n", "--dry-run", opt)
+	}
+
+	f.run("group", "update", "ssl", "--aliases", "tls,ssl,certs,tls")
+	if got := f.inventory().Groups[0].Aliases; got != "tls certs" {
+		t.Fatalf("expected distinct aliases in input order, got %q", got)
+	}
+	f.run("group", "rename", "ssl", "tls")
+	if got := f.inventory().Groups[0].Aliases; got != "certs" {
+		t.Fatalf("kept the new group name as an alias: %q", got)
+	}
+	f.check("demo\n", "--dry-run", "--certs")
+	f.run("group", "add", "other", "--aliases", "other,extra,extra")
+	before := f.inventory()
+	for _, tc := range []struct{ alias, reason string }{
+		{"tls", `--tls is used by both groups "tls" and "other"`},
+		{"certs", `--certs is used by both groups "tls" and "other"`},
+		{"all", "--all is reserved by cssh"},
+		{"update", "--update is reserved by cssh"},
+	} {
+		err := f.dispatch([]string{"group", "update", "other", "--aliases", "other," + tc.alias})
+		if err == nil || !strings.Contains(err.Error(), tc.reason) {
+			t.Errorf("alias %q: expected %q, got %v", tc.alias, tc.reason, err)
+		}
+	}
+	if !reflect.DeepEqual(before, f.inventory()) {
+		t.Fatal("real alias conflicts must still roll back")
+	}
+}
+
+func TestCSVGroupAliases(t *testing.T) {
+	data := "hostname,ssl_hosts\n@aliases,\"ssl,tls,ssl,certs,tls\"\n@exclude_from_all,\ndemo,y\n"
+	inv, err := readCSV(strings.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := inv.Groups[0].Aliases; got != "tls certs" {
+		t.Fatalf("unexpected imported aliases: %q", got)
+	}
+}
+
 func TestShortcutConflicts(t *testing.T) {
 	f := setup(t)
 	// Updating an earlier group must identify the actual owner, even when

@@ -203,7 +203,7 @@ func (a *app) recordMenu(inv Inventory, kind string) error {
 		g, _ := inv.group(name)
 		fields = [][3]string{
 			{"name", "Group name", name}, {"short", "Shortcut letter or digit", g.Short},
-			{"aliases", "Aliases, comma-separated", g.Aliases}, {"description", "Description", g.Description},
+			{"aliases", "Aliases (optional extra names), comma-separated", g.Aliases}, {"description", "Description", g.Description},
 			{"exclude-from-all", "Exclude members from --all? true/false", strconv.FormatBool(g.Exclude)},
 		}
 	}

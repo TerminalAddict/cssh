@@ -457,6 +457,7 @@ cssh group add NAME [options]
 cssh group update NAME [options]
   --name NAME   -s, --short LETTER   --aliases NAME,NAME
   --description TEXT   --exclude-from-all[=true|false]
+  The group name automatically creates --NAME. Aliases are optional extra names.
   Shortcuts are optional. Use one unused letter or digit, e.g. t or -t.
   Reserved shortcuts are -h (--help), -a (--all) and -l (--list).
 cssh group include NAME HOST [HOST ...]
@@ -641,7 +642,7 @@ func editGroup(tx *sql.Tx, inv Inventory, name string, create bool, opts []strin
 		return err
 	}
 	g.Short = short
-	g.Aliases = strings.Join(splitNames(g.Aliases), " ")
+	g.Aliases = normalizeAliases(g.Name, g.Aliases)
 	return putGroup(tx, g)
 }
 

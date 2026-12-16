@@ -345,6 +345,11 @@ which group or command uses it and asks again without losing your answers.
 Press Enter to skip the shortcut on a new group or keep the current one
 when editing.
 
+Naming a group `ssl` automatically creates `--ssl`. Choose `s` for `-s` and
+leave **Aliases** blank. Enter `tls,certs` if you also want `--tls` and
+`--certs`. The manager, CLI and CSV import ignore repeated names within a
+group. Each alias must still be unique across groups.
+
 Use `#2` for row two or `=2` for a host or group literally named `2`.
 Bare numbers still work when unambiguous. If another session edits the
 inventory while you are answering a prompt, the manager cancels the

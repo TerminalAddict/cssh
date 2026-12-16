@@ -108,7 +108,7 @@ func readCSV(r io.Reader) (Inventory, error) {
 			case "@short":
 				g.Short = shortcutLetter(value)
 			case "@aliases":
-				g.Aliases = strings.Join(splitNames(value), " ")
+				g.Aliases = normalizeAliases(g.Name, value)
 			case "@description":
 				g.Description = value
 			default:
