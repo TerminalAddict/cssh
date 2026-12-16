@@ -67,9 +67,13 @@ func listHosts(w io.Writer, inv Inventory, sel result) {
 }
 
 // Free-text CSV fields may contain tabs and line breaks. Keep one row per host.
+func unsafeDisplay(r rune) bool {
+	return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
 func tableText(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unsafeDisplay(r) {
 			return ' '
 		}
 		return r

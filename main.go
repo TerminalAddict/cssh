@@ -35,7 +35,7 @@ func main() {
 
 func runCLI(args []string, stderr io.Writer, exit func(int)) {
 	if err := run(args); err != nil {
-		fmt.Fprintln(stderr, "cssh:", err)
+		fmt.Fprintln(stderr, "cssh:", tableText(err.Error()))
 		exit(1)
 	}
 }
@@ -61,7 +61,11 @@ func runWithPaths(args []string, executable, homeDir func() (string, error)) err
 			if len(args) != 2 || args[1] != "bash" {
 				return errors.New("usage: cssh completion bash")
 			}
-			fmt.Print(bashCompletion)
+			exe, err := executable()
+			if err != nil {
+				return err
+			}
+			fmt.Print(completionScript(exe))
 			return nil
 		case "--version", "--check-for-updates", "--update":
 			if len(args) != 1 {
@@ -117,6 +121,18 @@ func runWithPaths(args []string, executable, homeDir func() (string, error)) err
 		path, err = filepath.Abs(path)
 		if err == nil {
 			db, err = installSource(path)
+		}
+	} else if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {
+			db, err = openDB(path)
+		} else {
+			db, err = readOnlyDB(path, 5000)
+			if err == nil {
+				_, err = snapshot(db)
+				if err != nil {
+					db.Close()
+				}
+			}
 		}
 	} else {
 		db, err = openDB(path)
@@ -214,7 +230,7 @@ Groups`)
 		if g.Exclude {
 			desc += " (excluded from --all)"
 		}
-		fmt.Fprintf(t, "  %s\t%s\n", strings.Join(g.flags(), ", "), desc)
+		fmt.Fprintf(t, "  %s\t%s\n", strings.Join(g.selectionFlags(), ", "), tableText(desc))
 	}
 	t.Flush()
 	var individual []string
@@ -266,8 +282,9 @@ Import, export and backup
   cssh backup [FILE]              Save a SQLite snapshot
 
 Testing (from the project directory)
-  ./test.sh                         Run local tests and report coverage
+  ./test.sh                         Run local tests, coverage and security scans
                                     SSH tests use 127.0.0.1 only
+  ./scan.sh                         Run ShellCheck and query the Go vulnerability database
   ./cssh connect --dry-run HOST     Preview the destination without connecting
 
 Live SSH check (one inventory host)
@@ -283,9 +300,9 @@ Paths (highest priority first)
 
 Active paths
 `, len(inv.Hosts)-len(inv.allExclusions()), len(inv.Hosts))
-	fmt.Fprintf(a.out, "  Database   %s\n  Launcher   %s\n", a.path, a.launcher)
+	fmt.Fprintf(a.out, "  Database   %s\n  Launcher   %s\n", tableText(a.path), tableText(a.launcher))
 	if a.settings != "" {
-		fmt.Fprintf(a.out, "  Settings   %s\n", a.settings)
+		fmt.Fprintf(a.out, "  Settings   %s\n", tableText(a.settings))
 	}
 }
 
@@ -446,6 +463,10 @@ cssh group include NAME HOST [HOST ...]
 cssh group exclude NAME HOST [HOST ...]`
 
 func (a *app) records(args []string) error {
+	return a.recordsFrom(args, nil)
+}
+
+func (a *app) recordsFrom(args []string, expected *Inventory) error {
 	kind := args[0]
 	usage := hostUsage
 	if kind == "group" {
@@ -488,7 +509,7 @@ func (a *app) records(args []string) error {
 		action = "update"
 		opts = []string{"--name", opts[0]}
 	}
-	err := change(a.db, func(tx *sql.Tx, inv Inventory) error {
+	err := change(a.db, expected, func(tx *sql.Tx, inv Inventory) error {
 		switch {
 		case action == "delete" && len(opts) == 0:
 			if kind == "host" {
@@ -652,16 +673,16 @@ func printTable(w io.Writer, inv Inventory, kind string) {
 	} else {
 		fmt.Fprintln(t, "#\tGROUP\tOPTIONS\tHOSTS\tEXCLUDED\tDESCRIPTION")
 		for i, g := range inv.Groups {
-			fmt.Fprintf(t, "%d\t%s\t%s\t%d\t%t\t%s\n", i+1, g.Name, strings.Join(g.flags(), ", "), len(members(inv, g)), g.Exclude, g.Description)
+			fmt.Fprintf(t, "%d\t%s\t%s\t%d\t%t\t%s\n", i+1, g.Name, strings.Join(g.selectionFlags(), ", "), len(members(inv, g)), g.Exclude, tableText(g.Description))
 		}
 	}
 	t.Flush()
 }
 
 func showHost(w io.Writer, inv Inventory, h Host) {
-	fmt.Fprintf(w, "Host          %s\nIP            %s\nUsername      %s\nPort          %s\nDescription   %s\nCustomer      %s\nLocation      %s\nGroups        %s\n", h.Name, h.IP, h.Username, portString(h.Port), h.Description, h.Customer, h.Location, strings.Join(h.Groups, ", "))
+	fmt.Fprintf(w, "Host          %s\nIP            %s\nUsername      %s\nPort          %s\nDescription   %s\nCustomer      %s\nLocation      %s\nGroups        %s\n", h.Name, h.IP, h.Username, portString(h.Port), tableText(h.Description), tableText(h.Customer), tableText(h.Location), strings.Join(h.Groups, ", "))
 	fmt.Fprintf(w, "Excluded from --all by  %s\n", cmp.Or(inv.allExclusions()[h.Name], "none"))
 }
 func showGroup(w io.Writer, inv Inventory, g Group) {
-	fmt.Fprintf(w, "Group               %s\nOptions             %s\nDescription         %s\nExcluded from --all %t\nMembers             %s\n", g.Name, strings.Join(g.flags(), ", "), g.Description, g.Exclude, strings.Join(members(inv, g), ", "))
+	fmt.Fprintf(w, "Group               %s\nOptions             %s\nDescription         %s\nExcluded from --all %t\nMembers             %s\n", g.Name, strings.Join(g.selectionFlags(), ", "), tableText(g.Description), g.Exclude, strings.Join(members(inv, g), ", "))
 }

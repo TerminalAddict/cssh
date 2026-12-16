@@ -20,3 +20,4 @@ coverage.out
 *.env
 .cssh-check.*/
 .cssh-update-*
+.cssh-stage-*/

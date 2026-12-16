@@ -68,6 +68,10 @@ answer **n** to skip it. Review the paths and confirm with **y**.
 
 ## Bash completion
 
+**Upgrading from v0.3.0 with completion enabled?** After updating the binary,
+[refresh your completion file](CSSH.md#bash-completion). The older helper
+could run an untrusted local copy when you pressed Tab.
+
 The installer offers to save completion in
 `~/.local/share/bash-completion/completions/cssh`. If your shell loads
 user completions through **bash-completion**, open a new Bash session.
@@ -222,8 +226,9 @@ They can contain hostnames, IP addresses, usernames and customer details.
 
 ## Development
 
-Build from source with Bash, Go 1.23+ and the OpenSSH client. The first
-build downloads Go modules, runs the tests and builds `./cssh`.
+Build from source with Bash, Go 1.26.12 or newer, the OpenSSH client,
+ShellCheck and govulncheck. The first build downloads Go modules and,
+if needed, the Go toolchain into the project cache.
 
 ```bash
 git clone https://github.com/TerminalAddict/cssh.git
@@ -232,8 +237,9 @@ cd cssh
 ./cssh --install
 ```
 
-Run `./test.sh` for local tests, `go vet` and a coverage report in
-`.build/functions.txt`. The SSH test authenticates against a temporary
+Run `./test.sh` for tests, `go vet`, security checks and a coverage report in
+`.build/functions.txt`. Use `./scan.sh` for the scanners alone. govulncheck
+queries the Go vulnerability database online. The SSH test uses a temporary
 server on `127.0.0.1` and disconnects. When tmux 3.3+ is available, the
 suite also checks pane layout and synchronized input on a private tmux
 server with a local recorder standing in for SSH.

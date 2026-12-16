@@ -85,7 +85,7 @@ reply y 'Choose >'
 capture manager: 'Choose >' 'Saved.' > saved
 server send-keys -t manager: q Enter
 
-demo_cssh group include web web01 web02 web03 web04 > include
+demo_cssh group include web web01 web02 web03 web04 > membership-result
 demo_cssh --help > updated
 demo_cssh --dry-run --web > targets
 demo_cssh --web

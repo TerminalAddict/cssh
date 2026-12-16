@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run by release.sh. Exercise the packaged installer without GitHub or live SSH.
 set -euo pipefail
+umask 077
 export ASSETS=$1 TAG=$2
 case $(uname -sm) in
     'Linux x86_64'|'Linux amd64') native=amd64 ;;
@@ -15,7 +16,11 @@ trap 'rm -r -- "$work"' EXIT
 export HOME="$work/home" TMPDIR="$work/tmp"
 unset CSSH_DB CSSH_RUNNER SSH_AUTH_SOCK
 mkdir -p "$HOME/bin" "$TMPDIR" "$work/tools"
-export PATH="$work/tools:$HOME/bin:$PATH"
+# The installer checks writable PATH entries. Only expose disposable
+# directories, even when the calling user can write to a system PATH entry.
+for tool in bash chmod cmp cp grep ls mktemp rm rmdir sha256sum; do
+    ln -s "$(type -P "$tool")" "$work/tools/$tool"
+done
 
 # Record the chosen asset and require both URLs to refer to this release.
 cat > "$work/tools/uname" <<'SH'
@@ -35,7 +40,8 @@ if [ "$name" != SHA256SUMS ]; then
     if [ "${CORRUPT:-}" = yes ]; then printf 'bad' >> "$out"; fi
 fi
 SH
-chmod +x "$work/tools/"*
+chmod +x "$work/tools/uname" "$work/tools/curl"
+export PATH="$HOME/bin:$work/tools"
 for cpu in x86_64 aarch64; do
     if PLATFORM="Linux $cpu" CORRUPT=yes bash "$ASSETS/install.sh" </dev/null >"$work/log" 2>&1; then
         echo 'Installer accepted a corrupted download.' >&2
@@ -56,7 +62,7 @@ fi
 grep -Fq 'Unsupported platform' "$work/log"
 
 export PLATFORM="Linux $native"
-printf '\n\n\n\ny\n' | bash "$ASSETS/install.sh"
+printf '%s\n%s\nbuiltin\ny\ny\n' "$HOME/bin" "$HOME/bin/cssh.db" | bash "$ASSETS/install.sh"
 [[ -z $(ls -A "$TMPDIR") ]]
 cmp "$ASSETS/cssh-linux-$native" "$HOME/bin/cssh"
 info=$("$HOME/bin/cssh" --version)
@@ -64,6 +70,7 @@ info=$("$HOME/bin/cssh" --version)
 [[ -f "$HOME/bin/cssh.db" ]]
 completion="$HOME/.local/share/bash-completion/completions/cssh"
 cmp "$completion" <("$HOME/bin/cssh" completion bash)
+# shellcheck source=completion.bash
 source "$completion"
 complete -p cssh >/dev/null
 "$HOME/bin/cssh" host add demo

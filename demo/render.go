@@ -300,7 +300,7 @@ func localDemo() {
 	title = "Add hosts to the group"
 	cmd := "cssh group include web web01 web02 web03 web04"
 	typeLine(title, nil, lab, cmd, 3)
-	rows = append([]string{lab + cmd}, lines("include")...)
+	rows = append([]string{lab + cmd}, lines("membership-result")...)
 	local(title, rows, false, 48)
 	title = "The new shortcut appears in help"
 	rows = append(rows, "")

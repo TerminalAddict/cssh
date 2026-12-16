@@ -84,8 +84,7 @@ func TestMissingWorkingDirectory(t *testing.T) {
 	if inv := completionInventory("relative.db", nil, nil); len(inv.Hosts) != 0 {
 		t.Error("completed a relative database with no working directory")
 	}
-	if file, err := createOutput("export", "relative.csv"); err == nil {
-		file.Close()
+	if _, err := f.saveOutput("export", "relative.csv", time.Now()); err == nil {
 		t.Error("created a relative export with no working directory")
 	}
 	// The executable is reachable via the parent, but tmux needs its
@@ -97,18 +96,16 @@ func TestMissingWorkingDirectory(t *testing.T) {
 }
 
 func TestExportNameCollision(t *testing.T) {
+	fixture := setup(t)
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 16, 16, 45, 55, 0, time.UTC)
 	for _, suffix := range []string{"", "-2", "-3"} {
-		f, err := createDirectoryExport(dir, now)
+		path, err := fixture.saveOutput("export", dir, now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := f.Close(); err != nil {
-			t.Fatal(err)
-		}
-		if want := filepath.Join(dir, "cssh-20261216-164555"+suffix+".csv"); f.Name() != want {
-			t.Fatalf("got %q, want %q", f.Name(), want)
+		if want := filepath.Join(dir, "cssh-20261216-164555"+suffix+".csv"); path != want {
+			t.Fatalf("got %q, want %q", path, want)
 		}
 	}
 }
@@ -132,6 +129,7 @@ func TestDatabaseStartupErrors(t *testing.T) {
 		}
 	})
 	t.Run("driver failure", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "driver.db")
 		unavailable := errors.New("driver unavailable")
 		fail := func(string, string) (*sql.DB, error) { return nil, unavailable }
 		if db, err := openDBWith(path, os.OpenFile, fail); db != nil || !errors.Is(err, unavailable) {

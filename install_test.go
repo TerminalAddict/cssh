@@ -81,7 +81,7 @@ func TestInstallDefaults(t *testing.T) {
 	env := settingsPath(home, target)
 	absent(t, filepath.Join(bin, "cssh.env"), filepath.Join(home, ".cssh.env"))
 	wantFile(t, target, "test executable")
-	wantFile(t, filepath.Join(home, ".local", "share", "bash-completion", "completions", "cssh"), bashCompletion)
+	wantFile(t, filepath.Join(home, ".local", "share", "bash-completion", "completions", "cssh"), completionScript(target))
 	wantFile(t, env, "CSSH_DB="+copyDB+"\nCSSH_RUNNER=builtin\n")
 	for path, mode := range map[string]os.FileMode{target: 0755, copyDB: 0600, env: 0600} {
 		st, err := os.Stat(path)

@@ -147,6 +147,11 @@ func (u updater) install(tag string) error {
 	if err != nil {
 		return err
 	}
+	lock, err := lockBin(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	original, err := os.Lstat(path)
 	if err != nil || !original.Mode().IsRegular() || original.Mode().Perm()&0111 == 0 {
 		return fmt.Errorf("%s is not a regular executable", path)
@@ -163,12 +168,22 @@ func (u updater) install(tag string) error {
 	}
 	// Stage beside the resolved binary so rename stays on one filesystem
 	// and a symlink used to launch cssh continues to point at this copy.
-	f, err := os.CreateTemp(filepath.Dir(path), ".cssh-update-*")
+	dir, err := os.MkdirTemp(filepath.Dir(path), ".cssh-update-*")
 	if err != nil {
 		return fmt.Errorf("cannot stage update beside %s: %w", path, err)
 	}
-	tmp := f.Name()
+	defer os.Remove(dir)
+	tmp := filepath.Join(dir, "cssh")
 	defer os.Remove(tmp)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	verified, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return err
+	}
 	fmt.Fprintf(u.out, "Downloading %s %s for %s\n", asset, tag, path)
 	hash := sha256.New()
 	err = u.fetch(base+asset, maxBinary, io.MultiWriter(f, hash))
@@ -176,13 +191,17 @@ func (u updater) install(tag string) error {
 		err = errors.New("SHA-256 verification failed")
 	}
 	if err == nil {
-		err = errors.Join(f.Sync(), f.Chmod(0700))
+		err = errors.Join(f.Sync(), f.Chmod(original.Mode().Perm()&^0022))
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
 		return fmt.Errorf("preparing update: %w", err)
 	}
 
 	// Only execute a verified candidate. --version never opens an inventory.
+	candidate, err := os.Lstat(tmp)
+	if err != nil || !os.SameFile(verified, candidate) {
+		return errors.New("staged update changed before verification")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, tmp, "--version").Output()
@@ -194,8 +213,9 @@ func (u updater) install(tag string) error {
 	if err != nil || !os.SameFile(original, info) {
 		return fmt.Errorf("%s changed during the update. Please retry", path)
 	}
-	if err := os.Chmod(tmp, original.Mode().Perm()); err != nil {
-		return fmt.Errorf("setting executable permissions: %w", err)
+	candidate, err = os.Lstat(tmp)
+	if err != nil || !os.SameFile(verified, candidate) {
+		return errors.New("staged update changed during verification")
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return fmt.Errorf("replacing %s: %w", path, err)

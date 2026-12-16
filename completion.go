@@ -8,11 +8,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 )
 
 //go:embed completion.bash
 var bashCompletion string
+
+func completionScript(exe string) string {
+	// Quote a literal absolute filename even when it contains shell metacharacters.
+	return strings.Replace(bashCompletion, "@CSSH_BINARY@", strings.ReplaceAll(exe, "'", "'\\''"), 1)
+}
 
 // Tab completion is a read-only path. Never call openDB, initialise settings,
 // or dispatch the command line the user is still composing.
@@ -67,7 +71,7 @@ func complete(args []string, executable, homeDir func() (string, error), out io.
 	}
 	seen := map[string]bool{}
 	for _, s := range candidates {
-		if s != "" && !seen[s] && strings.HasPrefix(s, cur) && strings.IndexFunc(s, unicode.IsControl) < 0 {
+		if s != "" && !seen[s] && strings.HasPrefix(s, cur) && strings.IndexFunc(s, unsafeDisplay) < 0 {
 			fmt.Fprintf(out, "%s%c", s, 0)
 			seen[s] = true
 		}
@@ -194,7 +198,7 @@ func (inv Inventory) selectorCompletions(words []string, cur string, connect boo
 			result = append(result, g.Name)
 			result = append(result, strings.Fields(g.Aliases)...)
 		} else {
-			result = append(result, g.flags()...)
+			result = append(result, g.selectionFlags()...)
 		}
 	}
 	return result

@@ -2,6 +2,19 @@
 
 [Latest published version](version.md) · [All releases](https://github.com/TerminalAddict/cssh/releases)
 
+## v0.3.1
+
+Released 17 December 2026.
+
+**Bash completion users upgrading from v0.3.0** should [refresh the saved completion script](https://github.com/TerminalAddict/cssh/blob/v0.3.1/CSSH.md#bash-completion) after updating. The older script can run a different local executable when you press Tab. The binary updater leaves your shell files alone.
+
+- The manager rejects stale changes and connection previews. Automatic backups and replacement imports now share one SQLite writer reservation.
+- Completion runs only the trusted copy of cssh that generated the helper. Existing SQLite files are checked before use. Unrelated databases are left untouched.
+- Imported text cannot insert terminal controls into inventory displays. CSV exports escape formula-like values reversibly. Truncated membership and exclusion rows are rejected.
+- Installations, exports and backups publish complete files without overwriting existing ones. Installation and updates share a directory lock. Choose a private executable directory.
+- Select a literal numeric name with `=2` or row two with `#2`. Older groups that conflict with new commands remain accessible through their `_hosts` flags.
+- Updated the Go toolchain and SSH test dependency. Development and release checks run ShellCheck and govulncheck. Both Linux binaries are scanned before publication.
+
 ## v0.3.0
 
 Released 17 December 2026.

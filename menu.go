@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,7 +13,7 @@ import (
 var cancel = errors.New("cancelled")
 
 func (a *app) ask(prompt string) (string, error) {
-	fmt.Fprint(a.out, prompt+" > ")
+	fmt.Fprint(a.out, tableText(prompt)+" > ")
 	if !a.input.Scan() {
 		if err := a.input.Err(); err != nil {
 			return "", err
@@ -43,12 +44,13 @@ func (a *app) manage() error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(a.out, "\n  ClusterSSH     %d hosts    %d groups\n  %s\n\n", len(inv.Hosts), len(inv.Groups), a.path)
+		fmt.Fprintf(a.out, "\n  ClusterSSH     %d hosts    %d groups\n  %s\n\n", len(inv.Hosts), len(inv.Groups), tableText(a.path))
 		fmt.Fprintln(a.out, `  1   Hosts                5   Import CSV
   2   Groups               6   Export CSV
   3   Memberships          7   Back up database
   4   Connect              Q   Quit
 
+  Use #2 for row 2 or =2 for the name 2.
   Enter ! at any prompt to cancel.`)
 		choice, err := a.ask("Choose")
 		if err == nil {
@@ -73,7 +75,7 @@ func (a *app) manage() error {
 			return nil
 		}
 		if err != nil && !errors.Is(err, cancel) {
-			fmt.Fprintln(a.out, "Error:", err)
+			fmt.Fprintln(a.out, "Error:", tableText(err.Error()))
 		}
 	}
 }
@@ -101,28 +103,43 @@ func (a *app) fileMenu(inv Inventory, choice string) error {
 		if err := a.confirm("Replace all hosts and groups from this CSV after making a backup?"); err != nil {
 			return err
 		}
-		if err := a.transfer([]string{"backup"}); err != nil {
-			return err
-		}
 	}
-	return a.importCSV(path, replace)
+	return a.importFrom(path, replace, inv, true)
 }
 
 // Numbers refer to the displayed snapshot, never a database row ID.
 func pick(inv Inventory, kind, value string) (string, error) {
-	n, err := strconv.Atoi(value)
+	byName := strings.HasPrefix(value, "=")
+	byRow := strings.HasPrefix(value, "#")
+	value = strings.TrimPrefix(strings.TrimPrefix(value, "#"), "=")
+	n, numErr := strconv.Atoi(value)
+	var name, row string
+	var err error
 	if kind == "host" {
-		if err == nil && n > 0 && n <= len(inv.Hosts) {
-			return inv.Hosts[n-1].Name, nil
+		var h Host
+		h, err = inv.host(value)
+		name = h.Name
+		if numErr == nil && n > 0 && n <= len(inv.Hosts) {
+			row = inv.Hosts[n-1].Name
 		}
-		h, err := inv.host(value)
-		return h.Name, err
+	} else {
+		var g Group
+		g, err = inv.group(value)
+		name = g.Name
+		if numErr == nil && n > 0 && n <= len(inv.Groups) {
+			row = inv.Groups[n-1].Name
+		}
 	}
-	if err == nil && n > 0 && n <= len(inv.Groups) {
-		return inv.Groups[n-1].Name, nil
+	if byRow && row == "" {
+		return "", fmt.Errorf("unknown %s row %q", kind, value)
 	}
-	g, err := inv.group(value)
-	return g.Name, err
+	if byName || row == "" {
+		return name, err
+	}
+	if !byRow && err == nil && name != row {
+		return "", fmt.Errorf("ambiguous %s %q. Use #%d for %s or =%s for %s", kind, value, n, row, value, name)
+	}
+	return row, nil
 }
 
 func (a *app) askShortcut(inv Inventory, prompt, current string) (string, error) {
@@ -169,7 +186,7 @@ func (a *app) recordMenu(inv Inventory, kind string) error {
 			}
 		}
 		if verb == "show" || verb == "delete" {
-			return a.records([]string{kind, verb, name})
+			return a.recordsFrom([]string{kind, verb, name}, &inv)
 		}
 	}
 	var fields [][3]string
@@ -229,7 +246,7 @@ func (a *app) recordMenu(inv Inventory, kind string) error {
 	if err := a.confirm("Save changes?"); err != nil {
 		return err
 	}
-	return a.records(args)
+	return a.recordsFrom(args, &inv)
 }
 
 func (a *app) membershipMenu(inv Inventory) error {
@@ -258,7 +275,7 @@ func (a *app) membershipMenu(inv Inventory) error {
 			return err
 		}
 		if strings.EqualFold(choice, "s") {
-			return a.records([]string{"host", "update", name, "--groups", strings.Join(selected, ",")})
+			return a.recordsFrom([]string{"host", "update", name, "--groups", strings.Join(selected, ",")}, &inv)
 		}
 		for _, token := range splitNames(choice) {
 			group, err := pick(inv, "group", token)
@@ -342,6 +359,13 @@ func (a *app) connectMenu(inv Inventory) error {
 	}
 	if err := a.confirm(fmt.Sprintf("Connect to %d hosts via %s?", len(r.hosts), via)); err != nil {
 		return err
+	}
+	latest, err := snapshot(a.db)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(inv, latest) {
+		return errStale
 	}
 	return a.launch(r.hosts)
 }

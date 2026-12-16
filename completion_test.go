@@ -173,6 +173,17 @@ cssh host update renamed --location 'Park $(touch called)'
 suggest --web ''
 suggest --db nonexistent.db connect ''
 [[ ! -e called && ! -e cssh.db && ! -e nonexistent.db ]]
+mkdir untrusted
+ln -s "$HOME/mock" untrusted/cssh
+cd untrusted
+COMP_WORDS=(./cssh --ver)
+COMP_CWORD=1
+_cssh_complete
+[[ ! -e called && ${#COMPREPLY[@]} == 0 ]]
+PATH="$PWD:$PATH"
+COMP_WORDS=(cssh --ver)
+_cssh_complete
+[[ ! -e called && ${#COMPREPLY[@]} == 0 ]]
 `
 	cmd := exec.Command("bash", "--norc", "--noprofile", "-c", script)
 	cmd.Dir = root

@@ -8,7 +8,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -168,12 +170,24 @@ func checkShortcut(short string, groups []Group) error {
 	return nil
 }
 
-func (inv Inventory) validate() error {
+var reservedOptions = strings.Fields("--any --dry-run --db --launcher --install --settings-path --version --check-for-updates --update --current --session --no-sync --ssh-arg --ssh-program")
+
+// Keep old groups addressable when an upgrade claims their flag.
+func (g Group) selectionFlags() []string {
+	flags := g.flags()
+	for i, opt := range flags {
+		if slices.Contains(reservedOptions, opt) {
+			flags[i] += "_hosts"
+		}
+	}
+	return flags
+}
+
+// Reads tolerate historical collisions. Writes may only retain a reserved
+// spelling on the same group. A new CSV must pass the current rules.
+func (inv Inventory) validate(previous *Inventory) error {
 	used := map[string]bool{}
 	for _, key := range reservedShortcuts {
-		used[key] = true
-	}
-	for _, key := range strings.Fields("--any --dry-run --db --launcher --install --settings-path --version --check-for-updates --update --current --session --no-sync --ssh-arg --ssh-program") {
 		used[key] = true
 	}
 	for i, g := range inv.Groups {
@@ -187,13 +201,18 @@ func (inv Inventory) validate() error {
 			if !groupRE.MatchString(opt[2:]) || strings.HasSuffix(opt, "_hosts") {
 				return fmt.Errorf("invalid group or alias %q", opt)
 			}
-			if used[opt] {
+			if used[opt] || previous != nil && slices.Contains(reservedOptions, opt) && !slices.ContainsFunc(previous.Groups, func(old Group) bool {
+				return old.ID == g.ID && slices.Contains(old.flags(), opt)
+			}) {
 				return fmt.Errorf("option %s is reserved or already in use", opt)
 			}
 			used[opt] = true
 		}
 	}
 	for _, h := range inv.Hosts {
+		if h.Port < 0 || h.Port > 65535 {
+			return fmt.Errorf("invalid port for %q", h.Name)
+		}
 		if !hostRE.MatchString(h.Name) && net.ParseIP(h.Name) == nil {
 			return fmt.Errorf("invalid host name %q", h.Name)
 		}
@@ -209,7 +228,10 @@ func (inv Inventory) validate() error {
 
 const hostExclusionColumn = "exclude_all INTEGER NOT NULL DEFAULT 0 CHECK(exclude_all IN (0,1))"
 
-const schema = `CREATE TABLE IF NOT EXISTS hosts (
+const applicationID = 0x43535348 // CSSH
+const schema = `BEGIN IMMEDIATE;
+PRAGMA application_id=0x43535348;
+CREATE TABLE IF NOT EXISTS hosts (
  id INTEGER PRIMARY KEY,
  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
  ip TEXT NOT NULL, username TEXT NOT NULL, port INTEGER NOT NULL CHECK (port BETWEEN 0 AND 65535),
@@ -225,7 +247,8 @@ CREATE TABLE IF NOT EXISTS memberships (
  group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
  PRIMARY KEY(host_id,group_id)
 );
-CREATE INDEX IF NOT EXISTS group_members ON memberships(group_id);`
+CREATE INDEX IF NOT EXISTS group_members ON memberships(group_id);
+COMMIT;`
 
 func openDB(path string) (*sql.DB, error) {
 	return openDBWith(path, os.OpenFile, sql.Open)
@@ -239,22 +262,34 @@ func openDBWith(path string,
 	if err != nil {
 		return nil, err
 	}
-	f, err := openFile(abs, os.O_CREATE|os.O_RDWR, 0600)
+	f, err := openFile(abs, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	created := err == nil
+	if errors.Is(err, os.ErrExist) {
+		// An existing file is never initialized. Check it read-only before
+		// opening a write connection, including legacy unmarked inventories.
+		if _, err = existingInventory(abs); err != nil {
+			return nil, fmt.Errorf("not a readable cssh inventory: %w", err)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	if err = f.Close(); err != nil {
-		return nil, err
+	if created {
+		if err = f.Close(); err != nil {
+			return nil, err
+		}
 	}
-	u := url.URL{Scheme: "file", Path: abs, RawQuery: "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"}
+	u := url.URL{Scheme: "file", Path: abs, RawQuery: "mode=rw&_pragma=trusted_schema(0)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"}
 	db, err := openDriver("sqlite", u.String())
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err = db.Exec(schema); err != nil {
-		db.Close()
-		return nil, err
+	if created {
+		if _, err = db.Exec(schema); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	return db, nil
 }
@@ -276,6 +311,16 @@ func query(tx *sql.Tx, statement string, consume func(*sql.Rows) error) error {
 // Keep CSV order stable. Memberships point to IDs so renaming never breaks them.
 func load(tx *sql.Tx, forUpdate bool) (Inventory, error) {
 	var inv Inventory
+	var appID, tables int
+	if err := tx.QueryRow("PRAGMA application_id").Scan(&appID); err != nil {
+		return inv, err
+	}
+	if err := tx.QueryRow("SELECT count(*) FROM main.sqlite_schema WHERE type='table' AND name IN ('hosts','groups','memberships')").Scan(&tables); err != nil {
+		return inv, err
+	}
+	if (appID != 0 && appID != applicationID) || tables != 3 {
+		return inv, errors.New("unrecognized cssh database. Choose a cssh inventory or a new filename")
+	}
 	// Older databases have group exclusions only. Reads (including the
 	// installer's read-only preview) must work without changing the file.
 	var hasExclusions bool
@@ -327,7 +372,7 @@ func load(tx *sql.Tx, forUpdate bool) (Inventory, error) {
 	if err != nil {
 		return inv, err
 	}
-	if err = inv.validate(); err == nil && forUpdate && !hasExclusions {
+	if err = inv.validate(nil); err == nil && forUpdate && !hasExclusions {
 		// The first edit and schema upgrade commit or roll back together.
 		_, err = tx.Exec("ALTER TABLE hosts ADD COLUMN " + hostExclusionColumn)
 	}
@@ -343,8 +388,11 @@ func snapshot(db *sql.DB) (Inventory, error) {
 	return load(tx, false)
 }
 
-// Validate the resulting flag namespace and host details before committing.
-func change(db *sql.DB, edit func(*sql.Tx, Inventory) error) error {
+var errStale = errors.New("inventory changed in another session. Review the refreshed inventory and try again")
+
+// BEGIN IMMEDIATE serializes writers. Check what the user reviewed before
+// applying a menu edit, since its prompt predates this transaction.
+func change(db *sql.DB, expected *Inventory, edit func(*sql.Tx, Inventory) error) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -354,10 +402,17 @@ func change(db *sql.DB, edit func(*sql.Tx, Inventory) error) error {
 	if err != nil {
 		return err
 	}
+	if expected != nil && !reflect.DeepEqual(*expected, inv) {
+		return errStale
+	}
 	if err = edit(tx, inv); err != nil {
 		return err
 	}
-	if _, err = load(tx, false); err != nil {
+	after, err := load(tx, false)
+	if err != nil {
+		return err
+	}
+	if err = after.validate(&inv); err != nil {
 		return err
 	}
 	return tx.Commit()

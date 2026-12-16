@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Always local. Tests have their own inventories, launchers and SSH keys.
+# The SSH tests are loopback-only. The scanner queries the Go advisory database.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 source ./go-env.sh
@@ -26,3 +26,4 @@ while read -r location name percent; do
 done < "$build/functions.txt"
 printf 'Exercised %d of %d Go functions. See .build/functions.txt for statement coverage.\n' "$((total-missed))" "$total"
 (( total > 0 && missed == 0 ))
+./scan.sh

@@ -365,7 +365,7 @@ func TestCSVRejectMalformedData(t *testing.T) {
 		}
 	}
 	// Quoted descriptions, BOM, CRLF, omitted trailing cells and mixed-case marks.
-	raw := "\ufeffhostname,blue_hosts,green\r\n@description,\"Blue, team\"\r\n@exclude_from_all,,Y\r\nh,Y,n\r\nother"
+	raw := "\ufeffhostname,blue_hosts,green\r\n@description,\"Blue, team\"\r\n@exclude_from_all,,Y\r\nh,Y,n\r\nother,,"
 	inv, err := readCSV(strings.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)

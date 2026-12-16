@@ -8,27 +8,44 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Preserve the Bash spreadsheet layout. Additional host details, if present,
 // use @-prefixed columns so that they can never become group options.
 var detailColumns = []string{"@ip", "@username", "@port", "@description", "@customer", "@location"}
 
+// A visible backslash keeps free text literal even after spreadsheets
+// remove CSV quoting. Only decode sheets explicitly marked by the exporter.
+func csvText(s string) string {
+	trimmed := strings.TrimLeftFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unsafeDisplay(r) })
+	if strings.HasPrefix(s, "\\") || strings.ContainsAny(s[:len(s)-len(trimmed)], "\t\r\n") ||
+		strings.IndexAny(trimmed, "=+-@＝＋－＠") == 0 {
+		return "\\" + s
+	}
+	return s
+}
+
 func readCSV(r io.Reader) (Inventory, error) {
 	var inv Inventory
-	reader := csv.NewReader(r)
+	limited := &io.LimitedReader{R: r, N: 32<<20 + 1}
+	reader := csv.NewReader(limited)
 	reader.FieldsPerRecord = -1
-	rows, err := reader.ReadAll()
+	header, err := reader.Read()
 	if err != nil {
 		return inv, err
 	}
-	if len(rows) == 0 || strings.TrimPrefix(rows[0][0], "\ufeff") != "hostname" {
+	if strings.TrimPrefix(header[0], "\ufeff") != "hostname" {
 		return inv, errors.New("CSV must start with hostname")
 	}
-	header := rows[0]
+	if len(header) > 4096 {
+		return inv, errors.New("CSV has too many columns (maximum 4096)")
+	}
+	lastGroup := 0
 	groupCols := make(map[int]int)
 	details := make(map[string]int)
 	for i, key := range header {
@@ -41,12 +58,27 @@ func readCSV(r io.Reader) (Inventory, error) {
 			}
 			details[key] = i
 		} else {
+			lastGroup = i
 			groupCols[i] = len(inv.Groups)
 			inv.Groups = append(inv.Groups, Group{Name: strings.TrimSuffix(key, "_hosts")})
 		}
 	}
 	settings := map[string]bool{}
-	for n, row := range rows[1:] {
+	for n := 0; ; n++ {
+		row, err := reader.Read()
+		if limited.N == 0 {
+			return inv, errors.New("CSV exceeds 32 MiB")
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return inv, err
+		}
+		if len(row) < len(header) && (!strings.HasPrefix(row[0], "@") ||
+			row[0] == "@exclude_from_all" && len(row) <= lastGroup) {
+			return inv, fmt.Errorf("CSV record %d is truncated. Include all group and exclusion cells, even when blank", n+2)
+		}
 		if len(row) > len(header) {
 			return inv, fmt.Errorf("CSV record %d has extra columns", n+2)
 		}
@@ -56,7 +88,7 @@ func readCSV(r io.Reader) (Inventory, error) {
 		key := row[0]
 		if strings.HasPrefix(key, "@") {
 			switch key {
-			case "@short", "@aliases", "@description", "@exclude_from_all":
+			case "@short", "@aliases", "@description", "@exclude_from_all", "@text_escaped":
 			default:
 				return inv, fmt.Errorf("unknown settings row %s", key)
 			}
@@ -120,7 +152,18 @@ func readCSV(r io.Reader) (Inventory, error) {
 	if !settings["@exclude_from_all"] {
 		return inv, errors.New("missing @exclude_from_all row. Use the hosts.csv format")
 	}
-	return inv, inv.validate()
+	if settings["@text_escaped"] {
+		for i := range inv.Groups {
+			inv.Groups[i].Description = strings.TrimPrefix(inv.Groups[i].Description, "\\")
+		}
+		for i := range inv.Hosts {
+			h := &inv.Hosts[i]
+			h.Description = strings.TrimPrefix(h.Description, "\\")
+			h.Customer = strings.TrimPrefix(h.Customer, "\\")
+			h.Location = strings.TrimPrefix(h.Location, "\\")
+		}
+	}
+	return inv, inv.validate(&Inventory{})
 }
 
 func writeCSV(w io.Writer, inv Inventory) error {
@@ -131,8 +174,14 @@ func writeCSV(w io.Writer, inv Inventory) error {
 		}
 		return ""
 	}
+	escaped := false
+	encode := func(s string) string {
+		text := csvText(s)
+		escaped = escaped || text != s
+		return text
+	}
 	for _, g := range inv.Groups {
-		for i, value := range []string{g.Name + "_hosts", g.Short, g.Aliases, g.Description, yes(g.Exclude)} {
+		for i, value := range []string{g.Name + "_hosts", g.Short, g.Aliases, encode(g.Description), yes(g.Exclude)} {
 			rows[i] = append(rows[i], value)
 		}
 	}
@@ -154,9 +203,14 @@ func writeCSV(w io.Writer, inv Inventory) error {
 		}
 		row = append(row, yes(h.Exclude))
 		if withDetails {
-			row = append(row, h.IP, h.Username, portString(h.Port), h.Description, h.Customer, h.Location)
+			row = append(row, h.IP, h.Username, portString(h.Port), encode(h.Description), encode(h.Customer), encode(h.Location))
 		}
 		rows = append(rows, row)
+	}
+	if escaped {
+		marker := make([]string, len(rows[0]))
+		marker[0] = "@text_escaped"
+		rows = slices.Insert(rows, 1, marker)
 	}
 	writer := csv.NewWriter(w)
 	writer.UseCRLF = true
@@ -164,6 +218,14 @@ func writeCSV(w io.Writer, inv Inventory) error {
 }
 
 func (a *app) importCSV(path string, replace bool) error {
+	expected, err := snapshot(a.db)
+	if err != nil {
+		return err
+	}
+	return a.importFrom(path, replace, expected, false)
+}
+
+func (a *app) importFrom(path string, replace bool, expected Inventory, automaticBackup bool) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
@@ -173,10 +235,31 @@ func (a *app) importCSV(path string, replace bool) error {
 	if err != nil {
 		return err
 	}
-	err = change(a.db, func(tx *sql.Tx, old Inventory) error {
+	err = change(a.db, &expected, func(tx *sql.Tx, old Inventory) error {
 		if len(old.Hosts)+len(old.Groups) != 0 {
 			if !replace {
 				return errors.New("database is not empty. Back it up and use import FILE --replace to replace it")
+			}
+			if automaticBackup {
+				// Hold the writer reservation while a separate read-only connection
+				// snapshots the last committed state. VACUUM cannot run on tx.
+				reader, err := installSource(a.path)
+				if err != nil {
+					return err
+				}
+				defer reader.Close()
+				committed, err := snapshot(reader)
+				if err != nil {
+					return err
+				}
+				if !reflect.DeepEqual(committed, old) {
+					return errStale
+				}
+				backup := *a
+				backup.db = reader
+				if err := backup.transfer([]string{"backup"}); err != nil {
+					return err
+				}
 			}
 			if _, err := tx.Exec("DELETE FROM hosts; DELETE FROM groups;"); err != nil {
 				return err
@@ -200,38 +283,76 @@ func (a *app) importCSV(path string, replace bool) error {
 	return err
 }
 
-// Reserve the next free filename atomically, including when exports overlap.
-func createDirectoryExport(dir string, now time.Time) (*os.File, error) {
-	stem := now.Format("cssh-20060102-150405")
-	name := stem + ".csv"
-	for n := 2; ; n++ {
-		f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if !errors.Is(err, os.ErrExist) {
-			return f, err
-		}
-		name = fmt.Sprintf("%s-%d.csv", stem, n)
+// SQLite needs a pathname, so keep the entire write in private staging.
+func (a *app) writeBackup(tmp string) error {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
 	}
+	defer f.Close()
+	original, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if _, err := a.db.Exec("VACUUM INTO ?", tmp); err != nil {
+		return err
+	}
+	st, err := os.Lstat(tmp)
+	if err != nil || !os.SameFile(st, original) {
+		return errors.New("backup destination changed while writing")
+	}
+	return f.Sync()
 }
 
-func createOutput(command, destination string) (*os.File, error) {
+func (a *app) writeExport(tmp string) error {
+	inv, err := snapshot(a.db)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	return errors.Join(writeCSV(f, inv), f.Close())
+}
+
+func (a *app) saveOutput(command, destination string, now time.Time) (string, error) {
 	path, err := filepath.Abs(destination)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	if command == "export" {
-		info, err := os.Stat(destination)
-		if err == nil && info.IsDir() {
-			return createDirectoryExport(path, time.Now())
+	var files fileBatch
+	defer files.clean()
+	if command == "backup" {
+		if err := files.add(path, a.writeBackup); err != nil {
+			return "", err
 		}
-		if err == nil {
-			return nil, fmt.Errorf("%s already exists. Choose a new filename or enter . to generate one", path)
+		return path, files.publish()
+	}
+	info, err := os.Stat(destination)
+	if err == nil && info.IsDir() {
+		stem := filepath.Join(path, now.Format("cssh-20060102-150405"))
+		if err := files.add(stem+".csv", a.writeExport); err != nil {
+			return "", err
 		}
-		// Do not turn a missing directory ending in / into a regular file.
-		if !errors.Is(err, os.ErrNotExist) || strings.HasSuffix(destination, string(os.PathSeparator)) {
-			return nil, err
+		for n := 2; ; n++ {
+			err := files.publish()
+			if !errors.Is(err, os.ErrExist) {
+				return files[0].dest, err
+			}
+			files[0].dest = fmt.Sprintf("%s-%d.csv", stem, n)
 		}
 	}
-	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err == nil {
+		return "", fmt.Errorf("%s already exists. Choose a new filename or enter . to generate one", path)
+	}
+	if !errors.Is(err, os.ErrNotExist) || strings.HasSuffix(destination, string(os.PathSeparator)) {
+		return "", err
+	}
+	if err := files.add(path, a.writeExport); err != nil {
+		return "", err
+	}
+	return path, files.publish()
 }
 
 func (a *app) transfer(args []string) error {
@@ -250,27 +371,10 @@ func (a *app) transfer(args []string) error {
 	if len(args) != 2 {
 		return errors.New("usage: cssh export FILE_OR_DIRECTORY or cssh backup [FILE]")
 	}
-	f, err := createOutput(args[0], args[1])
+	path, err := a.saveOutput(args[0], args[1], time.Now())
 	if err != nil {
 		return err
 	}
-	path := f.Name()
-	if args[0] == "backup" {
-		if err = f.Close(); err == nil {
-			_, err = a.db.Exec("VACUUM INTO ?", path)
-		}
-	} else {
-		var inv Inventory
-		inv, err = snapshot(a.db)
-		if err == nil {
-			err = writeCSV(f, inv)
-		}
-		err = errors.Join(err, f.Close())
-	}
-	if err != nil {
-		os.Remove(path)
-		return err
-	}
-	fmt.Fprintln(a.out, "Saved", path)
+	fmt.Fprintln(a.out, "Saved", tableText(path))
 	return nil
 }

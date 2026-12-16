@@ -61,8 +61,10 @@ if [[ $publish ]]; then
     fi
     if [[ -f version.md ]]; then
         previous=$(<version.md)
-        [[ $previous =~ $tag_pattern && $previous != "$version" ]] &&
-            printf '%s\n' "$previous" "$version" | sort -V -C || fail "Choose a version newer than $previous."
+        if [[ ! $previous =~ $tag_pattern || $previous == "$version" ]] ||
+                ! printf '%s\n' "$previous" "$version" | sort -V -C; then
+            fail "Choose a version newer than $previous."
+        fi
     fi
 fi
 
@@ -76,13 +78,17 @@ assets=(cssh-linux-amd64 cssh-linux-arm64 install.sh)
     source ./go-env.sh
     go mod verify
     for arch in amd64 arm64; do
+        GOOS=linux GOARCH="$arch" govulncheck ./...
         printf 'Building %s for Linux %s\n' "$version" "$arch"
         GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -buildvcs=false \
             -ldflags="-s -w -X main.version=$version" -o "$out/cssh-linux-$arch" .
+        printf 'Scanning final Linux %s executable\n' "$arch"
+        govulncheck -mode=binary "$out/cssh-linux-$arch"
     done
 )
 sed "s/^release=latest$/release=$version/" install.sh > "$out/install.sh"
 chmod 755 "$out/install.sh"
+shellcheck --norc "$out/install.sh"
 (
     cd -- "$out"
     sha256sum "${assets[@]}" > SHA256SUMS

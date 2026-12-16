@@ -40,8 +40,11 @@ func writeSettings(file, database, launcher string) error {
 	if strings.ContainsAny(database+launcher, "\r\n") {
 		return errors.New("settings paths cannot contain line breaks")
 	}
-	values := "CSSH_DB=" + database + "\nCSSH_RUNNER=" + launcher + "\n"
-	return writeNew(file, strings.NewReader(values), 0600)
+	return writeNew(file, settingsContents(database, launcher), 0600)
+}
+
+func settingsContents(database, launcher string) *strings.Reader {
+	return strings.NewReader("CSSH_DB=" + database + "\nCSSH_RUNNER=" + launcher + "\n")
 }
 
 // The dotfile contains literal paths. Never source it or evaluate shell syntax.
@@ -93,12 +96,16 @@ func installSource(path string) (*sql.DB, error) {
 }
 
 func readOnlyDB(path string, timeoutMS int) (*sql.DB, error) {
-	u := url.URL{Scheme: "file", Path: path, RawQuery: fmt.Sprintf("mode=ro&_pragma=busy_timeout(%d)", timeoutMS)}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	u := url.URL{Scheme: "file", Path: abs, RawQuery: fmt.Sprintf("mode=ro&_pragma=trusted_schema(0)&_pragma=busy_timeout(%d)", timeoutMS)}
 	return sql.Open("sqlite", u.String())
 }
 
 // Prefer writable entries under HOME in PATH order. Ignore relative and
-// world-writable directories. Checking permissions creates no probe files.
+// shared writable directories. Checking permissions creates no probe files.
 func suggestBin(home string) (string, bool) {
 	const writeAndSearch = 3 // W_OK | X_OK
 	first := ""
@@ -108,7 +115,7 @@ func suggestBin(home string) (string, bool) {
 		}
 		dir = filepath.Clean(dir)
 		info, err := os.Stat(dir)
-		if err != nil || !info.IsDir() || info.Mode().Perm()&0002 != 0 || syscall.Access(dir, writeAndSearch) != nil {
+		if err != nil || !trustedDir(info) || syscall.Access(dir, writeAndSearch) != nil {
 			continue
 		}
 		if strings.HasPrefix(dir, filepath.Clean(home)+string(os.PathSeparator)) {
@@ -146,6 +153,7 @@ type installPlan struct {
 	completion                           string
 	action                               databaseAction
 	reuseSettings                        bool
+	existing                             os.FileInfo
 }
 
 func (a *app) install(exe, home string) error {
@@ -237,6 +245,12 @@ func (a *app) planInstall(home string) (installPlan, error) {
 		return p, err
 	}
 
+	if p.action == useInventory {
+		p.existing, err = os.Stat(p.database)
+		if err != nil {
+			return p, err
+		}
+	}
 	suggestion := cmp.Or(savedLauncher, a.launcher, builtinLauncher)
 	if _, err := exec.LookPath(suggestion); suggestion != builtinLauncher && err != nil {
 		if p.reuseSettings {
@@ -345,7 +359,7 @@ func isDatabaseFile(name string) bool {
 
 // Create files exclusively. If any step fails, remove only files created by
 // this attempt. Copy the executable last so it never runs without its settings.
-func (a *app) copyInstall(exe string, p installPlan) (err error) {
+func (a *app) copyInstall(exe string, p installPlan) error {
 	src, err := os.Open(exe)
 	if err != nil {
 		return err
@@ -366,79 +380,57 @@ func (a *app) copyInstall(exe string, p installPlan) (err error) {
 			return err
 		}
 	}
+	lock, err := lockBin(filepath.Dir(p.binary))
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	var files fileBatch
+	defer files.clean()
 	if p.completion != "" {
 		if err := os.MkdirAll(filepath.Dir(p.completion), 0700); err != nil {
 			return err
 		}
-		if err := writeNew(p.completion, strings.NewReader(bashCompletion), 0600); err != nil {
-			return err
-		}
-		defer func() {
-			if err != nil {
-				err = errors.Join(err, os.Remove(p.completion))
-			}
-		}()
-	}
-	created, err := a.installDatabase(p)
-	defer func() {
-		if err != nil && created {
-			err = errors.Join(err, os.Remove(p.database))
-		}
-	}()
-	if err != nil {
-		return err
-	}
-	if !p.reuseSettings {
-		if err := writeSettings(p.settings, p.database, p.launcher); err != nil {
+		script := completionScript(resolvedPath(p.binary))
+		if err := files.addFile(p.completion, strings.NewReader(script), 0600); err != nil {
 			return err
 		}
 	}
-	if err := writeNew(p.binary, src, 0755); err != nil {
-		if p.reuseSettings {
-			return err
-		}
-		return errors.Join(err, os.Remove(p.settings))
-	}
-	return nil
-}
-
-// Report ownership separately from success so rollback can clean up a
-// partially initialised new file, but never a pre-existing database.
-func (a *app) installDatabase(p installPlan) (created bool, err error) {
 	switch p.action {
 	case useInventory:
-		// The file might have disappeared during the confirmation prompt.
-		_, err = existingInventory(p.database)
-	case blankInventory:
-		create := func(path string, flags int, mode os.FileMode) (*os.File, error) {
-			file, err := os.OpenFile(path, flags|os.O_EXCL, mode)
-			created = err == nil
-			return file, err
+		if _, err := existingInventory(p.database); err != nil {
+			return err
 		}
-		var db *sql.DB
-		db, err = openDBWith(p.database, create, sql.Open)
-		if err == nil {
-			err = db.Close()
+	case blankInventory:
+		if err := files.add(p.database, func(tmp string) error {
+			db, err := openDB(tmp)
+			if err != nil {
+				return err
+			}
+			return db.Close()
+		}); err != nil {
+			return err
 		}
 	case copyInventory:
-		backup := *a
-		backup.out = io.Discard
-		err = backup.transfer([]string{"backup", p.database})
-		created = err == nil
+		if err := files.add(p.database, a.writeBackup); err != nil {
+			return err
+		}
 	default:
-		err = errors.New("no database action selected")
+		return errors.New("no database action selected")
 	}
-	return created, err
-}
-
-func writeNew(path string, src io.Reader, mode os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
+	if !p.reuseSettings {
+		if err := files.addFile(p.settings, settingsContents(p.database, p.launcher), 0600); err != nil {
+			return err
+		}
+	}
+	if err := files.addFile(p.binary, src, 0755); err != nil {
 		return err
 	}
-	_, err = io.Copy(f, src)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return errors.Join(err, os.Remove(path))
+	if p.existing != nil {
+		st, err := os.Stat(p.database)
+		if err != nil || !os.SameFile(st, p.existing) {
+			return errors.New("database changed during installation. Review it and retry")
+		}
 	}
-	return nil
+	return files.publish()
 }

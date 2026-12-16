@@ -23,9 +23,11 @@ published release. A versioned binary will never downgrade.
 
 The updater stages the matching binary next to the current one. It verifies
 the download against the same release's `SHA256SUMS`, runs the candidate
-with `--version`, then renames it over the original, preserving executable
-permissions. A failed download or verification leaves the old binary in
-place. These commands work without opening the inventory or settings file.
+with `--version`, then renames it over the original. A failed download or verification leaves the old binary in
+place. The installer and updater require a directory owned by you or root
+without group or other write access. They take an exclusive lock on that
+directory. Updates remove group and other write bits on the executable.
+These commands work without opening the inventory or settings file.
 
 See the [changelog](changelog.md) and [one-time instructions for v0.1.0](README.md#updates).
 
@@ -144,6 +146,23 @@ Keep the new file private with mode `0600`. Check the paths with
 
 ## Bash completion
 
+**After updating from v0.3.0**, replace the old generated completion script
+before relying on Tab. The old script can run a different executable named
+`cssh` from the command line being edited. The new helper calls a fixed
+absolute executable and declines other copies. Generate it with your
+trusted installation. Repeat after moving the executable.
+
+If you installed the standard v0.3.0 helper, review the destination and
+confirm the replacement when prompted. Keep any customizations separately.
+
+```bash
+dir="$HOME/.local/share/bash-completion/completions"
+mkdir -p "$dir" &&
+  tmp=$(mktemp "$dir/cssh.XXXXXXXX") &&
+  cssh completion bash > "$tmp" &&
+  mv -i -- "$tmp" "$dir/cssh"
+```
+
 Load completion in the current Bash session with
 
 ```bash
@@ -151,7 +170,7 @@ source <(cssh completion bash)
 ```
 
 From a source checkout, use `source <(./cssh completion bash)` and type
-`./cssh` when trying the examples. The script asks the binary you invoke
+`./cssh` when trying the examples. The script asks that same executable
 for fresh suggestions. It contains no hostnames or inventory paths.
 
 New installations offer a completion file. If you upgraded with
@@ -326,6 +345,15 @@ which group or command uses it and asks again without losing your answers.
 Press Enter to skip the shortcut on a new group or keep the current one
 when editing.
 
+Use `#2` for row two or `=2` for a host or group literally named `2`.
+Bare numbers still work when unambiguous. If another session edits the
+inventory while you are answering a prompt, the manager cancels the
+pending change or launch. Review the refreshed table and try again.
+
+When an older group or alias overlaps a newer command, help shows the
+safe spelling, for example `--update_hosts`. You can still use
+`cssh group rename update upgrades` or edit the group's aliases.
+
 ## Manage from the command line
 
 These commands change the active database. To run the examples on the copy,
@@ -443,8 +471,19 @@ column import with individual exclusions off.
 Optional host details appear in additional columns such as `@ip` and
 `@customer` when used. To replace a populated inventory from an edited CSV,
 back up first, then run `./cssh import inventory.csv --replace`. A failed
-import rolls back. The menu makes a backup before replacing a populated
-database.
+import rolls back. The menu reserves the SQLite writer while backing up
+and replacing a populated inventory. A conflicting change during file
+parsing cancels the import.
+
+Keep all host cells, including trailing blanks, and every group cell in
+the exclusion row. The importer accepts up to 32 MiB and 4096 columns.
+Formula-like free text gets a leading backslash on export. A literal
+leading backslash is doubled. Keep the `@text_escaped` row when present
+so cssh can restore the text during import. Displayed fields flatten
+terminal controls and direction overrides without changing stored values.
+
+New files are staged privately and published with a hard link in the
+destination directory. Use a filesystem that supports hard links.
 
 ## Run the development tests
 
@@ -454,7 +493,10 @@ locally. **Live SSH check** contacts one inventory host you choose.
 Run `./test.sh` from this directory. It runs the Go tests without reusing
 cached results, runs Go vet and writes per-function statement coverage to
 `.build/functions.txt`. It fails if any Go function in the application has
-zero coverage. It leaves the existing executable and inventory alone.
+zero coverage. It also runs `./scan.sh` for ShellCheck, govulncheck and
+a separate check of the SSH test dependency. The vulnerability checks
+need access to the Go advisory database. The suite leaves the existing
+executable and inventory alone.
 
 The suite exercises the command line and all seven menu options using
 temporary SQLite databases. It checks edits, rollback, CSVs, backups,
@@ -508,8 +550,8 @@ specific identity or trusted host key file, set `CSSH_CHECK_KEY` or
 
 The Linux AMD64 and ARM64 binaries include SQLite. Running them requires
 neither Go nor a separate SQLite installation. To rebuild from source use
-`./build.sh`. Both building and testing require Bash, Go 1.23 or newer, the
-OpenSSH client and network access for the first dependency download.
+`./build.sh`. Both building and testing require Bash, Go 1.26.12 or newer, the
+OpenSSH client, ShellCheck, govulncheck and network access.
 The build runs the tests and Go vet, then builds `cssh` with CGO disabled.
 The build uses `.build/` under this directory for caches and test files.
 Rebuilding leaves `cssh.db` alone.

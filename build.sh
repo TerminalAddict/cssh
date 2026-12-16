@@ -3,7 +3,6 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 source ./go-env.sh
-go test -count=1 ./...
-go vet ./...
+./test.sh
 go build -trimpath -buildvcs=false -ldflags="-s -w" -o cssh .
 printf 'Built %s/cssh\n' "$PWD"
