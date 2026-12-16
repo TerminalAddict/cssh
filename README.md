@@ -22,6 +22,10 @@ Use your existing SSH aliases, combine groups to narrow a selection, and
 preview the exact destinations before connecting. A host that matches more
 than one group still gets just one pane.
 
+![Creating a web group, previewing its four hosts and typing once across four synchronized tmux panes](demo/cssh.gif)
+
+*This demo uses a temporary inventory and four simulated SSH hosts.*
+
 ## Install
 
 The Linux binaries include SQLite and all Go dependencies. You can install
@@ -188,5 +192,9 @@ The suite never contacts inventory hosts. The
 [optional live SSH check](CSSH.md#optional-check-of-one-live-ssh-connection)
 is a separate command that authenticates to one host you choose and
 disconnects without requesting a shell or running a remote command.
+
+To regenerate the README animation after a build, run [`./demo/record.sh`](demo/record.sh).
+It captures cssh and a private tmux session, then renders [`demo/cssh.gif`](demo/cssh.gif).
+The recorder requires tmux 3.3+, ImageMagick 7 and the DejaVu Sans Mono fonts.
 
 See [Releasing cssh](RELEASING.md) to build and publish a versioned release.
